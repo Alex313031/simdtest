@@ -41,6 +41,10 @@ void LogHeader(const std::wstring& title);
 void LogField(const std::wstring& label, const std::wstring& value,
               COLORREF color = kLogValueColor);
 
+// Appends just the "  Label ......... " part of a LogField row, for rows whose
+// value is built from several differently colored pieces.
+void LogFieldLabel(const std::wstring& label);
+
 // Bracket a burst of Log* calls with these: redraw is held off in between so
 // the control doesn't repaint (and visibly scroll) once per appended run.
 // EndLogUpdate leaves the view at the top when `scroll_to_top`, else the end.

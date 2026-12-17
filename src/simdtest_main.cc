@@ -290,8 +290,10 @@ bool InitApp(HWND hWnd) {
   if (hWnd == nullptr || hLogEdit == nullptr) {
     return false;
   }
-  RefreshLog(/*refresh=*/false);
-  return true;
+  // Posted rather than run right here: this is still WM_CREATE, before the
+  // window is shown, and the tests take a while on a slow CPU. This way the
+  // window is on screen first and the log fills in once they are done.
+  return PostMessageW(hWnd, WM_COMMAND, MAKEWPARAM(IDM_REFRESH, 0), 0) != FALSE;
 }
 
 bool ShutDownApp() {
@@ -357,7 +359,7 @@ static void LayoutChildren(HWND hWnd) {
 // Empties the log and fills it again: the CPU report, then the tests.
 // `refresh` re-runs the CPU detection rather than reusing the cached result.
 static void RefreshLog(bool refresh) {
-  // Detection takes a moment on a slow machine; show we're busy.
+  // The tests take a moment on a slow machine; show we're busy.
   HCURSOR hOldCursor = SetCursor(LoadCursorW(nullptr, IDC_WAIT));
   BeginLogUpdate();
   ClearLog();

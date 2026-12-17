@@ -28,9 +28,9 @@ bool RunDetection(bool refresh);
 // directly.
 bool ShouldTest(CPU_FEATURE feature);
 
-// Runs the per-instruction-set tests for everything ShouldTest() allows.
-// NOTE: Not implemented yet - the src/asm/ routines are still stubs. Logs
-// that and returns false.
+// Runs the src/asm/ routine of every instruction set ShouldTest() allows:
+// each is checked against a C++ reference result and then timed, and logged
+// as PASS / FAIL / Skipped. Returns false if any test failed.
 bool RunTests();
 
 #endif // SIMDTEST_SIMDTEST_H_

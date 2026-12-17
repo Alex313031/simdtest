@@ -31,6 +31,9 @@ inline constexpr int kLogFontPoints     = 10;
 // How much text the log may hold. A rich edit's default limit is only 64K.
 inline constexpr LONG kLogTextLimit = 4 * 1024 * 1024;
 
+// How many times each instruction test routine is called for its timing.
+inline constexpr unsigned int kTestIterations = 10000000u; // 10 million
+
 // Names of the system DLLs we dynamically resolve symbols from. Centralized
 // so a typo only has to be fixed once and so call sites read by intent
 // (kNtDll) rather than literal ("ntdll.dll").
@@ -41,11 +44,11 @@ inline constexpr wchar_t kPowrProfDll[] = L"powrprof.dll";
 inline constexpr wchar_t kRichEditDll[] = L"riched20.dll"; // RichEdit 2.0/3.0, Windows 98+
 
 // Default desired outer window size at startup.
-inline constexpr INT CW_WIDTH  = 720;
+inline constexpr INT CW_WIDTH  = 600;
 inline constexpr INT CW_HEIGHT = 600;
 
 // Min window size
-inline constexpr INT CW_MINWIDTH  = 420;
+inline constexpr INT CW_MINWIDTH  = 300;
 inline constexpr INT CW_MINHEIGHT = 300;
 
 // Child window style

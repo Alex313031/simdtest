@@ -56,7 +56,7 @@
 // Adhere to semver -> semver.org
 #define MAJOR_VERSION 0
 #define MINOR_VERSION 1
-#define BUILD_VERSION 0
+#define BUILD_VERSION 1
 
 // Macro to convert to string
 #if !defined(_STRINGIZER_)
@@ -76,7 +76,7 @@
 #endif // _VERSION
 
 // String constants
-#define VERSION_STRING _VERSION(MAJOR_VERSION, MINOR_VERSION, BUILD_VERSION) // L"0.1.0"
+#define VERSION_STRING _VERSION(MAJOR_VERSION, MINOR_VERSION, BUILD_VERSION) // L"0.1.1"
 
 // Base name/identifier as BARE tokens (not "..." literals) so STRINGIZE can fold
 // them into the composite single literals below. Never pass an existing literal
@@ -99,7 +99,7 @@
 
 #define ABOUT_TITLE     WIDEN(STRINGIZE(About APP_NAME_TOKENS)) // L"About SIMDTest"
 #define ABOUT_CONTENT   L"x86 CPU SIMD capabilities tester"
-#define ABOUT_VERSION   WIDEN(STRINGIZE(Version MAJOR_VERSION.MINOR_VERSION.BUILD_VERSION)) // L"Version 0.1.0"
+#define ABOUT_VERSION   WIDEN(STRINGIZE(Version MAJOR_VERSION.MINOR_VERSION.BUILD_VERSION)) // L"Version 0.1.1"
 #define ABOUT_COPYRIGHT LEGAL_COPYRIGHT
 
 #ifndef _PACKVERSION

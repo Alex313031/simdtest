@@ -150,13 +150,17 @@ void LogHeader(const std::wstring& title) {
   LogLine(std::wstring(title.length(), L'='), kLogHeaderColor);
 }
 
-void LogField(const std::wstring& label, const std::wstring& value, COLORREF color) {
+void LogFieldLabel(const std::wstring& label) {
   std::wstring left = L"  " + label + L" ";
   if (left.length() < kLogFieldColumn) {
     left.append(kLogFieldColumn - left.length(), L'.');
   }
   left += L" ";
   LogAppend(left, kLogTextColor);
+}
+
+void LogField(const std::wstring& label, const std::wstring& value, COLORREF color) {
+  LogFieldLabel(label);
   LogLine(value, color);
 }
 

@@ -14,6 +14,8 @@ CC       := $(ARCH)-w64-mingw32-gcc
 CXX      := $(ARCH)-w64-mingw32-g++
 LD       := $(ARCH)-w64-mingw32-g++
 RC       := $(ARCH)-w64-mingw32-windres
+# src/asm/ is in MASM syntax: UASM, Asmc or JWasm
+ASM      ?= uasm
 
 # Targets
 NAME     := simdtest_win32
@@ -25,15 +27,18 @@ BUILDTYPE ?= Debug
 
 # Directories
 SRC_DIR  := ./src
+ASM_DIR  := $(SRC_DIR)/asm
 
 # Automatically discover source files
-HEADERS  := $(wildcard $(SRC_DIR)/*.h)
+HEADERS  := $(wildcard $(SRC_DIR)/*.h $(ASM_DIR)/*.h)
 SRC_CPP  := $(wildcard $(SRC_DIR)/*.cc)
 SRC_RC   := $(wildcard $(SRC_DIR)/*.rc)
+SRC_ASM  := $(wildcard $(ASM_DIR)/*.asm)
 
 # Objects
 OBJ_CPP  := $(SRC_CPP:.cc=.o)
 OBJ_RC   := $(SRC_RC:.rc=.res)
+OBJ_ASM  := $(SRC_ASM:.asm=.o)
 
 # Compiler flags #
 DEFINES  := -DUNICODE -D_UNICODE -D_WINDOWS -DWINVER=0x0500 -D_WIN32_WINNT=0x0500 -D_WIN64_WINNT=0x0502 -D_WIN32_IE=0x501
@@ -48,9 +53,11 @@ CFLAGS   := $(DEFINES) -Wall -Wunused-function -static-libgcc -municode -finput-
 ifeq ($(ARCH), i686)
 SIMDFLAGS = -march=i586 -mfpmath=387 -mno-mmx -mno-sse
 SUBSYSTEM = 5.00
+ASMFLAGS  = -coff
 else
 SIMDFLAGS =
 SUBSYSTEM = 5.02
+ASMFLAGS  = -win64
 endif
 
 # Compiler optimization and architecture flags
@@ -82,21 +89,25 @@ all: $(NAME)
 $(NAME): $(TARGET)
 
 # The .exe
-$(TARGET): $(OBJ_CPP) $(OBJ_RC)
-	$(LD) $(LDFLAGS) -static $(OBJ_CPP) $(OBJ_RC) $(LIBS) -o $(TARGET)
+$(TARGET): $(OBJ_CPP) $(OBJ_ASM) $(OBJ_RC)
+	$(LD) $(LDFLAGS) -static $(OBJ_CPP) $(OBJ_ASM) $(OBJ_RC) $(LIBS) -o $(TARGET)
 
 # Compilation Rules #
 # Compile C++ sources
 %.o: %.cc
 	$(CXX) $(CXXFLAGS) -static -c $< -o $@
 
+# Assemble the instruction test routines. -q: say nothing unless it fails.
+$(ASM_DIR)/%.o: $(ASM_DIR)/%.asm $(ASM_DIR)/simd.inc
+	$(ASM) -q $(ASMFLAGS) -I$(ASM_DIR) -Fo$@ $<
+
 # Compile .rc -> .res. windres doesn't track what the .rc pulls in, so list it.
-%.res: %.rc $(HEADERS) $(SRC_DIR)/simdtest.ico $(SRC_DIR)/simdtest.manifest
+%.res: %.rc $(HEADERS) $(SRC_DIR)/res/simdtest.ico $(SRC_DIR)/res/simdtest.manifest
 	$(RC) $(DEFINES) -I$(SRC_DIR) $< -O coff $@
 
 # Cleaning Rules #
 clean:
-	rm -f -v $(OBJ_CPP) $(OBJ_RC) $(OBJ_CPP:.o=.d) $(TARGET)
+	rm -f -v $(OBJ_CPP) $(OBJ_ASM) $(OBJ_RC) $(OBJ_CPP:.o=.d) $(TARGET)
 
 # Testing rules #
 test:

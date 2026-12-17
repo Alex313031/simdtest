@@ -2,13 +2,61 @@
 
 # GN/Ninja build under gn-legacy
 
+declare_args() {
+  # The assembler for src/asm/, which is in MASM syntax: UASM, Asmc or JWasm.
+  # A name on PATH, or a path.
+  simdtest_asm = "uasm"
+}
+
+# The instruction set test routines, one object per file. They are not a
+# library: the executable links the objects themselves.
+action_foreach("simdtest_asm") {
+  script = "tools/run_asm.py"
+
+  sources = [
+    "src/asm/aes.asm",
+    "src/asm/avx.asm",
+    "src/asm/avx2.asm",
+    "src/asm/avx512.asm",
+    "src/asm/fma3.asm",
+    "src/asm/fma4.asm",
+    "src/asm/mmx.asm",
+    "src/asm/popcnt.asm",
+    "src/asm/sse.asm",
+    "src/asm/sse2.asm",
+    "src/asm/sse3.asm",
+    "src/asm/sse41.asm",
+    "src/asm/sse42.asm",
+    "src/asm/sse4a.asm",
+    "src/asm/ssse3.asm",
+    "src/asm/vaes_vavx.asm",
+    "src/asm/x87.asm",
+  ]
+
+  # What every one of them includes.
+  inputs = [ "src/asm/simd.inc" ]
+  outputs = [ "$target_out_dir/asm/{{source_name_part}}.o" ]
+  args = [
+    "--asm",
+    simdtest_asm,
+    "--cpu",
+    current_cpu,
+    "--output",
+    rebase_path(target_out_dir, root_build_dir) + "/asm/{{source_name_part}}.o",
+    "{{source}}",
+  ]
+}
+
 # The main executable
 executable("simdtest") {
   configs += [
     ":simdtest_config",
   ]
 
+  deps = [ ":simdtest_asm" ]
+
   sources = [
+    "src/asm/forwarders.h",
     "src/constants.h",
     "src/cpuinfo.cc",
     "src/cpuinfo.h",
@@ -25,11 +73,14 @@ executable("simdtest") {
     "src/version.h",
   ]
 
+  # The assembled test routines.
+  sources += get_target_outputs(":simdtest_asm")
+
   # Binary resources simdtest.rc pulls in. windres' -MMD only reports #included
   # headers, so without these an icon or manifest edit wouldn't rebuild the .res.
   inputs = [
-    "src/simdtest.ico",
-    "src/simdtest.manifest",
+    "src/res/simdtest.ico",
+    "src/res/simdtest.manifest",
   ]
 
   output_name = "simdtest"
