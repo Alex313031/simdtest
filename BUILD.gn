@@ -1,0 +1,58 @@
+# Copyright (c) 2026 Alex313031
+
+# GN/Ninja build under gn-legacy
+
+# The main executable
+executable("simdtest") {
+  configs += [
+    ":simdtest_config",
+  ]
+
+  sources = [
+    "src/constants.h",
+    "src/cpuinfo.cc",
+    "src/cpuinfo.h",
+    "src/framework.h",
+    "src/globals.h",
+    "src/resource.h",
+    "src/simdtest.cc",
+    "src/simdtest.h",
+    "src/simdtest.rc",
+    "src/simdtest_main.cc",
+    "src/simdtest_main.h",
+    "src/utils.cc",
+    "src/utils.h",
+    "src/version.h",
+  ]
+
+  # Binary resources simdtest.rc pulls in. windres' -MMD only reports #included
+  # headers, so without these an icon or manifest edit wouldn't rebuild the .res.
+  inputs = [
+    "src/simdtest.ico",
+    "src/simdtest.manifest",
+  ]
+
+  output_name = "simdtest"
+  if (is_debug || dcheck_enabled) {
+    output_name += "_debug"
+  }
+}
+
+# simdtest private config
+config("simdtest_config") {
+  include_dirs = [
+    "src",
+    "src/asm"
+  ]
+  cflags = [
+    "-Wunused-function",
+  ]
+  libs = [
+    "kernel32",
+    "user32",
+    "shell32",
+    "comctl32",
+    "gdi32",
+    "advapi32",  # registry (clock speed fallback)
+  ]
+}
