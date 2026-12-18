@@ -21,6 +21,7 @@
  #undef WIN32_NO_STATUS
 #endif
 #include <commctrl.h> // Common Controls
+#include <commdlg.h>  // GetSaveFileNameW
 #include <richedit.h> // RichEdit: the colored log control
 #include <shellapi.h> // CommandLineToArgvW
 #include <ntstatus.h> // Full NTSTATUS codes (e.g. STATUS_SUCCESS)

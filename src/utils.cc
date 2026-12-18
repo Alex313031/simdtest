@@ -21,6 +21,16 @@ static HMODULE s_richEditDll = nullptr;
 static HFONT s_logFont       = nullptr;
 static HBRUSH s_logBkgBrush  = nullptr; // Background for the plain EDIT fallback
 static bool s_logIsRichEdit  = false;
+static bool s_logMonochrome  = false;
+
+// Everything in the log, as the runs it was appended in. The control only keeps
+// what it shows: this is what monochrome mode is switched back from, and what
+// Save As writes out.
+struct LogRun {
+  std::wstring text;
+  COLORREF color;
+};
+static std::vector<LogRun> s_logRuns;
 
 // Column (in characters) that LogField pads its labels out to.
 static constexpr size_t kLogFieldColumn = 24u;
@@ -116,9 +126,10 @@ bool IsLogRichEdit() {
   return s_logIsRichEdit;
 }
 
-void LogAppend(const std::wstring& text, COLORREF color) {
-  if (hLogEdit == nullptr || text.empty()) {
-    return;
+// Puts one run of text at the end of the control.
+static void AppendRun(const std::wstring& text, COLORREF color) {
+  if (s_logMonochrome) {
+    color = kLogMonoColor;
   }
   if (s_logIsRichEdit) {
     // Collapse the selection to the very end, color the (empty) selection so
@@ -137,6 +148,14 @@ void LogAppend(const std::wstring& text, COLORREF color) {
   }
   // FALSE = not undoable; a log has no use for an undo buffer.
   SendMessageW(hLogEdit, EM_REPLACESEL, FALSE, reinterpret_cast<LPARAM>(text.c_str()));
+}
+
+void LogAppend(const std::wstring& text, COLORREF color) {
+  if (hLogEdit == nullptr || text.empty()) {
+    return;
+  }
+  s_logRuns.push_back({text, color});
+  AppendRun(text, color);
 }
 
 void LogLine(const std::wstring& text, COLORREF color) {
@@ -192,9 +211,80 @@ void EndLogUpdate(bool scroll_to_top) {
 }
 
 void ClearLog() {
+  s_logRuns.clear();
   if (hLogEdit != nullptr) {
     SetWindowTextW(hLogEdit, L"");
   }
+}
+
+bool LogHasText() {
+  return !s_logRuns.empty();
+}
+
+bool IsLogMonochrome() {
+  return s_logMonochrome;
+}
+
+void SetLogMonochrome(bool monochrome) {
+  if (monochrome == s_logMonochrome) {
+    return;
+  }
+  s_logMonochrome = monochrome;
+  if (hLogEdit == nullptr) {
+    return;
+  }
+  if (!s_logIsRichEdit) {
+    // The plain EDIT has one color for everything, asked for as it paints.
+    InvalidateRect(hLogEdit, nullptr, TRUE);
+    return;
+  }
+  // Write the log out again from the runs, in their new colors, and put the
+  // view back where it was. The selection is not kept.
+  const int first_line = static_cast<int>(SendMessageW(hLogEdit, EM_GETFIRSTVISIBLELINE, 0, 0));
+  SendMessageW(hLogEdit, WM_SETREDRAW, FALSE, 0);
+  SetWindowTextW(hLogEdit, L"");
+  for (size_t i = 0u; i < s_logRuns.size(); ++i) {
+    AppendRun(s_logRuns[i].text, s_logRuns[i].color);
+  }
+  CHARRANGE start_range = {0, 0};
+  SendMessageW(hLogEdit, EM_EXSETSEL, 0, reinterpret_cast<LPARAM>(&start_range));
+  SendMessageW(hLogEdit, WM_SETREDRAW, TRUE, 0);
+  SendMessageW(hLogEdit, WM_VSCROLL, SB_TOP, 0);
+  SendMessageW(hLogEdit, WM_HSCROLL, SB_LEFT, 0);
+  SendMessageW(hLogEdit, EM_LINESCROLL, 0, first_line);
+  RedrawLog();
+}
+
+bool SaveLogToFile(const std::wstring& path) {
+  // UTF-16 little endian is what a wchar_t string already is in memory, so the
+  // text goes out as it is behind a byte order mark. Line ends are made CR LF
+  // whatever they were appended as.
+  std::wstring text(1u, L'\xFEFF');
+  for (size_t i = 0u; i < s_logRuns.size(); ++i) {
+    const std::wstring& run = s_logRuns[i].text;
+    for (size_t pos = 0u; pos < run.length(); ++pos) {
+      const wchar_t ch = run[pos];
+      if (ch == L'\n' && text.back() != L'\r') {
+        text += L'\r';
+      }
+      text += ch;
+    }
+  }
+  HANDLE hFile = CreateFileW(path.c_str(), GENERIC_WRITE, 0u, nullptr, CREATE_ALWAYS,
+                             FILE_ATTRIBUTE_NORMAL, nullptr);
+  if (hFile == INVALID_HANDLE_VALUE) {
+    return false;
+  }
+  const DWORD size = static_cast<DWORD>(text.length() * sizeof(wchar_t));
+  DWORD written    = 0u;
+  const bool ok    = WriteFile(hFile, text.data(), size, &written, nullptr) && written == size;
+  const DWORD error = GetLastError();
+  CloseHandle(hFile);
+  if (!ok) {
+    DeleteFileW(path.c_str()); // Don't leave half a log behind.
+    SetLastError(error);
+  }
+  return ok;
 }
 
 bool LogHasSelection() {
@@ -256,7 +346,7 @@ HBRUSH OnLogCtlColor(HDC hdc, HWND hWndCtl) {
       s_logBkgBrush == nullptr) {
     return nullptr;
   }
-  SetTextColor(hdc, kLogTextColor);
+  SetTextColor(hdc, s_logMonochrome ? kLogMonoColor : kLogTextColor);
   SetBkColor(hdc, kLogBkgColor);
   return s_logBkgBrush;
 }

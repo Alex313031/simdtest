@@ -28,6 +28,8 @@
 #define IDM_COPYALL             205 // Copy the whole log to the clipboard
 #define IDM_CLEAR               206 // Clear the log
 #define IDM_COPY                207 // Copy the selected text to the clipboard
+#define IDM_SAVEAS              208 // Save the log to a file
+#define IDM_MONOCHROME          209 // Toggle the all green log
 
 /* Child control IDs (300-399) */
 #define IDC_LOG                 300 // The (rich) edit control everything is logged to

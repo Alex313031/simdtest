@@ -67,13 +67,20 @@ BEGIN
     BEGIN
         MENUITEM "&Refresh\tF5",              IDM_REFRESH
         MENUITEM SEPARATOR
+        MENUITEM "&Save As\tCtrl+S",          IDM_SAVEAS
+        MENUITEM SEPARATOR
         MENUITEM "E&xit\tCtrl+Q",             IDM_EXIT
     END
-    POPUP "&Log"
+    POPUP "&Edit"
     BEGIN
         MENUITEM "&Copy\tCtrl+C",             IDM_COPY
         MENUITEM "Copy &All\tCtrl+Shift+C",   IDM_COPYALL
-        MENUITEM "C&lear",                    IDM_CLEAR
+        MENUITEM SEPARATOR
+        MENUITEM "C&lear Output",             IDM_CLEAR
+    END
+    POPUP "&Settings"
+    BEGIN
+        MENUITEM "&Monochrome Output",        IDM_MONOCHROME
     END
     POPUP "&About"
     BEGIN
@@ -93,6 +100,7 @@ BEGIN
     "Q",       IDM_EXIT,    VIRTKEY, CONTROL  // Ctrl+Q   - Exit
     VK_ESCAPE, IDM_EXIT,    VIRTKEY           // Esc      - Exit
     "C",       IDM_COPYALL, VIRTKEY, CONTROL, SHIFT // Ctrl+Shift+C - Copy whole log
+    "S",       IDM_SAVEAS,  VIRTKEY, CONTROL  // Ctrl+S   - Save the log to a file
 END
 
 // About Dialog Box

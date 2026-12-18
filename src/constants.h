@@ -22,6 +22,8 @@ inline constexpr COLORREF kLogGoodColor    = RGB_GREEN;  // Supported / passed
 inline constexpr COLORREF kLogWarnColor    = RGB_YELLOW; // There, but not usable
 inline constexpr COLORREF kLogBadColor     = RGB_RED;    // Unsupported / failed
 inline constexpr COLORREF kLogDimColor     = RGB_GREY;   // De-emphasized
+// The one color of all text in monochrome mode: a green phosphor CRT.
+inline constexpr COLORREF kLogMonoColor    = RGB_GREEN;
 
 // Log font: monospace so the columns line up. Lucida Console ships with every
 // Windows since NT 4.0; size is in points.
@@ -30,6 +32,13 @@ inline constexpr int kLogFontPoints     = 10;
 
 // How much text the log may hold. A rich edit's default limit is only 64K.
 inline constexpr LONG kLogTextLimit = 4 * 1024 * 1024;
+
+// Save As: the name offered, the extension added when none is typed, and the
+// file type list (pairs of description and pattern, each NUL terminated).
+inline constexpr wchar_t kLogSaveName[]   = L"simdtest.log";
+inline constexpr wchar_t kLogSaveExt[]    = L"log";
+inline constexpr wchar_t kLogSaveFilter[] =
+    L"Log files (*.log)\0*.log\0Text files (*.txt)\0*.txt\0All files (*.*)\0*.*\0";
 
 // How many times each instruction test routine is called for its timing.
 inline constexpr unsigned int kTestIterations = 10000000u; // 10 million

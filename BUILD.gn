@@ -104,6 +104,7 @@ config("simdtest_config") {
     "shell32",
     "comctl32",
     "gdi32",
+    "comdlg32", # Save As dialog
     "advapi32",  # registry (clock speed fallback)
   ]
 }

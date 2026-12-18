@@ -54,6 +54,20 @@ void EndLogUpdate(bool scroll_to_top);
 // Empties the log.
 void ClearLog();
 
+// Whether the log has any text in it.
+bool LogHasText();
+
+// Monochrome mode: all text in one green, like a green phosphor CRT. Applies to
+// what is already in the log as well as to what is appended from then on, and
+// switching it off brings the colors back.
+bool IsLogMonochrome();
+void SetLogMonochrome(bool monochrome);
+
+// Writes the whole log to `path` as UTF-16 (little endian, with a byte order
+// mark) text with CR LF line ends, which Notepad opens on any Windows version.
+// An existing file is replaced. Returns false on failure, with GetLastError set.
+bool SaveLogToFile(const std::wstring& path);
+
 // Whether any text in the log is selected.
 bool LogHasSelection();
 

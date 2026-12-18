@@ -72,7 +72,7 @@ endif
 CXXFLAGS := $(CFLAGS) -std=c++17 -static-libstdc++
 
 # Libraries
-LIBS     := -lkernel32 -luser32 -lgdi32 -lshell32 -lcomctl32 -ladvapi32
+LIBS     := -lkernel32 -luser32 -lgdi32 -lshell32 -lcomctl32 -lcomdlg32 -ladvapi32
 # Linker flags
 LDFLAGS  := -municode -Wl,--subsystem,windows:$(SUBSYSTEM)
 

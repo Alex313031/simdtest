@@ -37,6 +37,7 @@ bool is_on_wine = false; // Whether we are on wine
 
 static void LayoutChildren(HWND hWnd);
 static void RefreshLog(bool refresh);
+static void SaveLogAs(HWND hWnd);
 
 /* ------------------------------- Functions -------------------------------- */
 
@@ -239,6 +240,12 @@ LRESULT CALLBACK WindowProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lPara
         case IDM_CLEAR:
           ClearLog();
           break;
+        case IDM_SAVEAS:
+          SaveLogAs(hWnd);
+          break;
+        case IDM_MONOCHROME:
+          SetLogMonochrome(!IsLogMonochrome());
+          break;
         case IDM_EXIT:
           ShutDownApp();
           break;
@@ -253,9 +260,13 @@ LRESULT CALLBACK WindowProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lPara
       }
     } break;
     case WM_INITMENUPOPUP: {
-      // Grey out the items that would have nothing to copy right now.
+      // Grey out the items that would have nothing to copy or save right now,
+      // and tick the settings that are on.
       HMENU hMenu          = reinterpret_cast<HMENU>(wParam);
       const bool has_text  = hLogEdit != nullptr && GetWindowTextLengthW(hLogEdit) > 0;
+      EnableMenuItem(hMenu, IDM_SAVEAS, MF_BYCOMMAND | (LogHasText() ? MF_ENABLED : MF_GRAYED));
+      CheckMenuItem(hMenu, IDM_MONOCHROME,
+                    MF_BYCOMMAND | (IsLogMonochrome() ? MF_CHECKED : MF_UNCHECKED));
       EnableMenuItem(hMenu, IDM_COPY,
                      MF_BYCOMMAND | (LogHasSelection() ? MF_ENABLED : MF_GRAYED));
       EnableMenuItem(hMenu, IDM_COPYALL, MF_BYCOMMAND | (has_text ? MF_ENABLED : MF_GRAYED));
@@ -382,6 +393,36 @@ static void LayoutChildren(HWND hWnd) {
 
 // Empties the log and fills it again: the CPU report, then the tests.
 // `refresh` re-runs the CPU detection rather than reusing the cached result.
+// File > Save As: asks where, then writes the log there as text.
+static void SaveLogAs(HWND hWnd) {
+  if (!LogHasText()) {
+    MessageBeep(MB_OK); // Nothing to save
+    return;
+  }
+  // In and out: the name offered, then the full path that was picked.
+  wchar_t path[MAX_PATH] = {};
+  wcsncpy(path, kLogSaveName, MAX_PATH - 1);
+  OPENFILENAMEW ofn = {};
+  ofn.lStructSize   = sizeof(ofn);
+  ofn.hwndOwner     = hWnd;
+  ofn.lpstrFilter   = kLogSaveFilter;
+  ofn.nFilterIndex  = 1; // *.log
+  ofn.lpstrFile     = path;
+  ofn.nMaxFile      = MAX_PATH;
+  ofn.lpstrDefExt   = kLogSaveExt; // Added when no extension is typed
+  ofn.Flags         = OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST | OFN_HIDEREADONLY | OFN_NOCHANGEDIR;
+  if (!GetSaveFileNameW(&ofn)) {
+    return; // Cancelled
+  }
+  if (!SaveLogToFile(path)) {
+    std::wostringstream wostr;
+    wostr << L"Could not save the log to" << std::endl
+          << path << std::endl
+          << L"(error " << GetLastError() << L")";
+    ErrorBox(hWnd, L"Save As", wostr.str());
+  }
+}
+
 static void RefreshLog(bool refresh) {
   // The tests take a moment on a slow machine; show we're busy.
   HCURSOR hOldCursor = SetCursor(LoadCursorW(nullptr, IDC_WAIT));

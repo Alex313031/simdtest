@@ -712,8 +712,17 @@ static unsigned int GetMaxThreadsPerCore(const CPU_INFO& info) {
 // number.
 static unsigned int CountCacheInstances(const CPU_TOPOLOGY& topo, unsigned int shared_by,
                                         unsigned int l1_shared_by) {
+  // Shared by every logical processor of a package: one per package, whatever
+  // the L1 figure says. Hypervisors cap each figure at the guest's processor
+  // count on its own, which leaves the ratio between two of them meaningless
+  // for the outer caches (an L3 "shared by 6" next to an L1 "shared by 2").
+  // Not for a cache shared no wider than an L1, though: that is one per core,
+  // even when a two processor guest makes "one core" look like "everything".
   if (l1_shared_by == 0u) {
     l1_shared_by = 1u;
+  }
+  if (shared_by > l1_shared_by && shared_by * topo.packages >= topo.logical_cores) {
+    return topo.packages;
   }
   unsigned int cores_sharing = (shared_by + l1_shared_by - 1u) / l1_shared_by;
   unsigned int per_package   = topo.physical_cores / topo.packages;
