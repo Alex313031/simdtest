@@ -132,9 +132,27 @@ enum FEATURE_STATUS {
 // One cache level. `size_kb` is the size of a single cache instance, `count`
 // how many of them the machine has (0 when only CPUID could be asked, which
 // doesn't know the count).
+// `shared_by` is how many logical processors share one instance going by CPUID
+// (0 if CPUID wasn't asked or doesn't say); it is what a missing count is
+// worked out from.
 struct CPU_CACHE {
   unsigned int size_kb;
   unsigned int count;
+  unsigned int shared_by;
+};
+
+// Where the core counts, the cache sizes and the clock speed came from. They are
+// asked from the OS first and fall back separately, so each has its own.
+enum INFO_SOURCE {
+  SOURCE_NONE = 0,   // Nothing could tell us
+  SOURCE_OS_EX,      // GetLogicalProcessorInformationEx (Windows 7+)
+  SOURCE_OS_LEGACY,  // GetLogicalProcessorInformation (XP SP3, Server 2003 SP1+)
+  SOURCE_OS_COUNT,   // Only the processor count from Get(Native)SystemInfo
+  SOURCE_CPUID,      // Read from CPUID ourselves
+  SOURCE_OS_AND_CPUID, // The OS reported some cache levels, CPUID filled in the rest
+  SOURCE_POWER_API,  // CallNtPowerInformation
+  SOURCE_REGISTRY,   // The ~MHz registry value
+  SOURCE_COUNT
 };
 
 // Physical CPU topology and cache sizes. Counts are floored so
@@ -149,6 +167,8 @@ struct CPU_TOPOLOGY {
   CPU_CACHE l2_cache;
   CPU_CACHE l3_cache;
   bool has_hyperthreading; // True if logical_cores > physical_cores
+  int cores_source;        // INFO_SOURCE of the core and package counts
+  int caches_source;       // INFO_SOURCE of the cache sizes
 };
 
 // Everything we know about the host CPU. Plain POD, filled by DetectCpu().
@@ -176,6 +196,7 @@ struct CPU_INFO {
   bool os_avx512;                          // OS saves opmask + ZMM state
   unsigned long mhz_max;                   // Rated max clock speed in MHz (0 if unknown)
   unsigned long mhz_current;               // Current clock speed in MHz (0 if unknown)
+  int mhz_source;                          // INFO_SOURCE of the clock speeds
   CPU_TOPOLOGY topology;                   // Cores and caches
 };
 
@@ -213,5 +234,8 @@ const wchar_t* GetGroupName(FEATURE_GROUP group);
 
 // Returns a string like "Intel" or "AMD".
 const wchar_t* GetVendorName(const CPU_INFO& info);
+
+// Short display name of an INFO_SOURCE, e.g. "CPUID".
+const wchar_t* GetSourceName(int source);
 
 #endif // SIMDTEST_CPUINFO_H_

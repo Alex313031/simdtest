@@ -112,6 +112,16 @@ bool ParseCommandLine(int argc, LPWSTR argv[]);
 // Returns false on failure.
 bool CenterWindowOnScreen(HWND hWnd, bool multimon);
 
+// Gets the real NT version of the host system; ported from winwrap's function
+// of the same name. Returns it in the format _WIN32_WINNT takes, so 0x0501 on
+// XP, or 0 if it cannot be determined. Unaffected by the compatibility mode tab
+// and by the manifest based lying GetVersionEx does from Windows 8.1 on.
+// Unlike winwrap's, this one can also hand back the build number (e.g. 2600).
+uint32_t GetRealNTVersion(DWORD* outBuild = nullptr);
+
+// The above as readable text: "NT 5.1.2600", or "Unknown".
+const std::wstring GetNtVersionString();
+
 // Gets if program is running on Wine, with optional string to get version.
 bool IsRunningOnWine(std::string* outWineVer = nullptr);
 

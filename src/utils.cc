@@ -453,6 +453,73 @@ bool CenterWindowOnScreen(HWND hWnd, bool multimon) {
                       SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE) != FALSE;
 }
 
+/* Report the *true* NT kernel version. Two Windows mechanisms lie about it:
+   since 8.1, GetVersionEx reports 6.2 (Windows 8) for apps without a
+   compatibility manifest; and since XP, the "compatibility mode" tab can shim
+   the version an app sees. Resolve dynamically (older targets lack the newer
+   calls) and pick, per OS, the API that defeats every lie that applies there:
+     RtlGetNtVersionNumbers: XP+, undocumented. Reads ntdll's baked-in build
+       number, so it ignores BOTH the manifest lie and the compat tab.
+       Preferred whenever present.
+     RtlGetVersion: 2000+, documented. Defeats the manifest lie, but the
+       compatibility tab can still shim it, so it is only reached on 2000,
+       which has neither a compat tab nor RtlGetNtVersionNumbers by name, and
+       where it is therefore exact. */
+uint32_t GetRealNTVersion(DWORD* outBuild) {
+  // Cached: the answer cannot change while the process runs.
+  static uint32_t s_version = 0u;
+  static DWORD s_build      = 0u;
+  if (s_version == 0u) {
+    DWORD major = 0u;
+    DWORD minor = 0u;
+    DWORD build = 0u;
+    HMODULE ntdll = GetModuleHandleW(kNtDll);
+    typedef void(NTAPI * RtlGetNtVersionNumbers_t)(LPDWORD, LPDWORD, LPDWORD);
+    const RtlGetNtVersionNumbers_t pversion_numbers = reinterpret_cast<RtlGetNtVersionNumbers_t>(
+        GetProcAddress(ntdll, "RtlGetNtVersionNumbers"));
+    if (pversion_numbers != nullptr) {
+      pversion_numbers(&major, &minor, &build);
+      // The build number carries flag bits in its top nibble (0xF0000A28 is a
+      // free build of 2600).
+      build &= 0xFFFFu;
+    }
+    if (major == 0u) {
+      typedef LONG(NTAPI * RtlGetVersion_t)(PRTL_OSVERSIONINFOW);
+      const RtlGetVersion_t pget_version =
+          reinterpret_cast<RtlGetVersion_t>(GetProcAddress(ntdll, "RtlGetVersion"));
+      if (pget_version != nullptr) {
+        RTL_OSVERSIONINFOW info  = {};
+        info.dwOSVersionInfoSize = sizeof(info);
+        if (pget_version(&info) == STATUS_SUCCESS) {
+          major = info.dwMajorVersion;
+          minor = info.dwMinorVersion;
+          build = info.dwBuildNumber;
+        }
+      }
+    }
+    // Deliberately no GetVersionEx fallback: both lies above apply to it, so a
+    // wrong answer would be indistinguishable from a right one.
+    // _WIN32_WINNT packs the two numbers one byte each: 5.1 is 0x0501.
+    s_version = ((major & 0xFFu) << 8) | (minor & 0xFFu);
+    s_build   = build;
+  }
+  if (outBuild != nullptr) {
+    *outBuild = s_build;
+  }
+  return s_version;
+}
+
+const std::wstring GetNtVersionString() {
+  DWORD build            = 0u;
+  const uint32_t version = GetRealNTVersion(&build);
+  if (version == 0u) {
+    return L"Unknown";
+  }
+  std::wostringstream wostr;
+  wostr << L"NT " << ((version >> 8) & 0xFFu) << L"." << (version & 0xFFu) << L"." << build;
+  return wostr.str();
+}
+
 bool IsRunningOnWine(std::string* outWineVer) {
   HMODULE ntdll = GetModuleHandleW(kNtDll);
   if (ntdll == nullptr) {

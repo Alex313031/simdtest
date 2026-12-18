@@ -261,6 +261,30 @@ LRESULT CALLBACK WindowProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lPara
       EnableMenuItem(hMenu, IDM_COPYALL, MF_BYCOMMAND | (has_text ? MF_ENABLED : MF_GRAYED));
       break;
     }
+    case WM_CONTEXTMENU: {
+      // Right click (or the Menu key / Shift+F10) in the log, which passes it up
+      // to us: a rich edit has no context menu of its own. The plain EDIT
+      // fallback does, and so never gets here. Only with a selection, since
+      // "Copy" is all the menu offers.
+      if (reinterpret_cast<HWND>(wParam) != hLogEdit || !LogHasSelection()) {
+        return DefWindowProcW(hWnd, message, wParam, lParam);
+      }
+      POINT pt = {static_cast<short>(LOWORD(lParam)), static_cast<short>(HIWORD(lParam))};
+      if (lParam == -1) {
+        // From the keyboard there is no click position: use the log's corner.
+        pt.x = pt.y = 0;
+        ClientToScreen(hLogEdit, &pt);
+      }
+      HMENU hPopup = CreatePopupMenu();
+      if (hPopup != nullptr) {
+        AppendMenuW(hPopup, MF_STRING, IDM_COPY, L"&Copy");
+        // The choice arrives as an ordinary WM_COMMAND, same as the menu bar's.
+        TrackPopupMenu(hPopup, TPM_LEFTALIGN | TPM_TOPALIGN | TPM_RIGHTBUTTON, pt.x, pt.y, 0, hWnd,
+                       nullptr);
+        DestroyMenu(hPopup);
+      }
+      break;
+    }
     case WM_HELP:
       LaunchHelp(hWnd);
       break;
@@ -309,14 +333,14 @@ bool ShutDownApp() {
 bool LaunchHelp(HWND hWnd) {
   std::wostringstream wostr;
   wostr << L"The log lists every instruction set " << GetAppName() << L" knows about:\n\n"
-        << L"  Yes\t- The CPU has it and the OS lets it run.\n"
-        << L"  CPU only\t- The CPU has it, but the OS doesn't save the\n"
-        << L"\t  registers it uses, so running it would crash.\n"
-        << L"  No\t- The CPU doesn't have it.\n\n"
-        << L"F5 or Ctrl+R\t- Run the detection again.\n"
-        << L"Ctrl+C\t\t- Copy the selected text.\n"
-        << L"Ctrl+Shift+C\t- Copy the whole log.\n"
-        << L"Esc or Ctrl+Q\t- Exit.";
+        << L"  Yes\t : The CPU has it and the OS lets it run.\n"
+        << L"  CPU only : The CPU has it, but the OS doesn't support\n"
+        << L"\t    running the instructions.\n"
+        << L"  No\t : The CPU doesn't have it.\n\n"
+        << L"F5 or Ctrl+R\t - Run the detection again.\n"
+        << L"Ctrl+C\t\t - Copy the selected text.\n"
+        << L"Ctrl+Shift+C\t - Copy the whole log.\n"
+        << L"Esc or Ctrl+Q\t - Exit the app.";
   return InfoBox(hWnd, GetAppName() + L" Help", wostr.str());
 }
 

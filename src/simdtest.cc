@@ -141,6 +141,12 @@ void ReportCpuIdentity(const CPU_INFO& info) {
   LogField(L"L2 cache", FormatCache(topo.l2_cache));
   LogField(L"L3 cache", FormatCache(topo.l3_cache));
 
+  // Which query answered what. They fall back separately and silently, and the
+  // fallbacks know less (no current speed, no cache counts), so say which ran.
+  LogField(L"Speed source", GetSourceName(info.mhz_source), kLogDimColor);
+  LogField(L"Cores source", GetSourceName(topo.cores_source), kLogDimColor);
+  LogField(L"Caches source", GetSourceName(topo.caches_source), kLogDimColor);
+
   if (info.has_hypervisor) {
     LogField(L"Hypervisor", info.raw_hypervisor[0] != L'\0' ? info.raw_hypervisor : L"Unknown",
              kLogWarnColor);
@@ -149,6 +155,8 @@ void ReportCpuIdentity(const CPU_INFO& info) {
 
 void ReportOsSupport(const CPU_INFO& info) {
   LogHeader(L"Operating System Support");
+  const std::wstring os_version = GetNtVersionString();
+  LogField(L"OS Version", os_version, os_version == L"Unknown" ? kLogDimColor : kLogValueColor);
   LogYesNo(L"SSE state (XMM)", info.os_sse);
   LogYesNo(L"AVX state (YMM)", info.os_avx);
   LogYesNo(L"AVX-512 state (ZMM)", info.os_avx512);

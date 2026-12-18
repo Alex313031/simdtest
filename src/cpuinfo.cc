@@ -155,6 +155,19 @@ static const FeatureDesc kFeatureTable[] = {
 static_assert(sizeof(kFeatureTable) / sizeof(kFeatureTable[0]) == FEATURE_COUNT,
               "kFeatureTable is out of sync with CPU_FEATURE");
 
+static const wchar_t* const kSourceNames[] = {
+    L"none",                               // SOURCE_NONE
+    L"OS (processor information Ex)",      // SOURCE_OS_EX
+    L"OS (processor information)",         // SOURCE_OS_LEGACY
+    L"OS (processor count only)",          // SOURCE_OS_COUNT
+    L"CPUID",                              // SOURCE_CPUID
+    L"OS + CPUID",                         // SOURCE_OS_AND_CPUID
+    L"OS (power information)",             // SOURCE_POWER_API
+    L"registry",                           // SOURCE_REGISTRY
+};
+static_assert(sizeof(kSourceNames) / sizeof(kSourceNames[0]) == SOURCE_COUNT,
+              "kSourceNames must have one name per INFO_SOURCE");
+
 static const wchar_t* const kGroupNames[] = {
     L"Legacy",
     L"SSE",
@@ -319,6 +332,11 @@ static DWORD GetLogicalProcessorCount() {
 // Preferred: CallNtPowerInformation, which knows both the rated and the current
 // speed. Resolved dynamically rather than statically imported, so the .exe still
 // loads on systems where powrprof.dll lacks it.
+//
+// The buffer has to hold one entry per processor the OS runs, or the call fails
+// with STATUS_BUFFER_TOO_SMALL; a larger one is fine, the extra entries are just
+// left zeroed. So `num_cores` may be an over-estimate, and entries without a
+// rated speed are not counted.
 static bool QueryPowerInfoMhz(unsigned int num_cores, unsigned long* max, unsigned long* current) {
   typedef LONG(WINAPI * FnCallNtPowerInformation)(int, PVOID, ULONG, PVOID, ULONG);
   // powrprof.dll is not always mapped, so LoadLibrary (not GetModuleHandle).
@@ -337,17 +355,24 @@ static bool QueryPowerInfoMhz(unsigned int num_cores, unsigned long* max, unsign
     if (status == STATUS_SUCCESS) {
       // Cores can be clocked independently (and P/E cores are rated differently),
       // so report the fastest rating and the average of what they run at now.
-      ULONG max_mhz        = 0u;
+      ULONG max_mhz            = 0u;
       unsigned long long total = 0u;
+      unsigned int filled      = 0u;
       for (size_t i = 0u; i < power_info.size(); ++i) {
+        if (power_info[i].MaxMhz == 0u) {
+          continue; // Not a processor the OS filled in.
+        }
         if (power_info[i].MaxMhz > max_mhz) {
           max_mhz = power_info[i].MaxMhz;
         }
         total += power_info[i].CurrentMhz;
+        ++filled;
       }
-      *max     = max_mhz;
-      *current = static_cast<unsigned long>(total / power_info.size());
-      success  = max_mhz != 0u;
+      if (filled > 0u) {
+        *max     = max_mhz;
+        *current = static_cast<unsigned long>(total / filled);
+        success  = true;
+      }
     }
   }
   FreeLibrary(hPowrProf);
@@ -376,12 +401,23 @@ static bool QueryRegistryMhz(unsigned long* mhz) {
 static void DetectClockSpeed(CPU_INFO* info) {
   info->mhz_max     = 0u;
   info->mhz_current = 0u;
-  if (QueryPowerInfoMhz(info->topology.logical_cores, &info->mhz_max, &info->mhz_current)) {
+  info->mhz_source  = SOURCE_NONE;
+  // The power query is sized by the OS's own processor count, not the topology's:
+  // a topology count that is off (old Windows versions get multi core CPUs
+  // wrong) must not be able to break or skew the clock speed. Take the larger of
+  // the two, so machines with several processor groups are still covered.
+  unsigned int num_cores = static_cast<unsigned int>(GetLogicalProcessorCount());
+  if (info->topology.logical_cores > num_cores) {
+    num_cores = info->topology.logical_cores;
+  }
+  if (QueryPowerInfoMhz(num_cores, &info->mhz_max, &info->mhz_current)) {
+    info->mhz_source = SOURCE_POWER_API;
     return;
   }
   unsigned long mhz = 0u;
   if (QueryRegistryMhz(&mhz)) {
-    info->mhz_max = mhz;
+    info->mhz_max    = mhz;
+    info->mhz_source = SOURCE_REGISTRY;
   }
 }
 
@@ -393,7 +429,8 @@ static void DetectClockSpeed(CPU_INFO* info) {
 //     it reports every processor group, so it is correct on machines with more
 //     than 64 logical processors.
 //   * GetLogicalProcessorInformation (Windows XP SP3 / Server 2003+) - fallback;
-//     a single processor group only (<= 64 logical processors).
+//     a single processor group only (<= 64 logical processors). Server 2003
+//     before SP1 has it, but without the cache and package records.
 //   * Neither (Windows 2000 / NT 4.0) - the logical core count from the OS, and
 //     the cache sizes straight from CPUID.
 
@@ -407,6 +444,11 @@ typedef BOOL(WINAPI* FnGetLogicalProcessorInformationEx)(LOGICAL_PROCESSOR_RELAT
 // Defined locally so the build does not depend on the SDK enum carrying it.
 static constexpr LOGICAL_PROCESSOR_RELATIONSHIP kRelationAll =
     static_cast<LOGICAL_PROCESSOR_RELATIONSHIP>(0xffff);
+
+// First buffer size for the topology queries, and how often to retry with the
+// size the call asked for (the answer can grow in between if a CPU is hot added).
+static constexpr size_t kTopologyBufferSize = 16u * 1024u;
+static constexpr int kTopologyQueryAttempts = 4;
 
 // Number of set bits in a processor affinity mask (its logical processor count).
 // Done by hand: this must run on CPUs without POPCNT.
@@ -422,7 +464,8 @@ static unsigned int PopCount(ULONG_PTR mask) {
 // Records one cache instance. Hybrid CPUs have differently sized caches per core
 // type, so the largest size seen wins and every instance is counted.
 static void AddCache(CPU_TOPOLOGY* topo, unsigned int level, PROCESSOR_CACHE_TYPE type,
-                     unsigned int size_bytes, unsigned int instances) {
+                     unsigned int size_bytes, unsigned int instances,
+                     unsigned int shared_by = 0u) {
   CPU_CACHE* cache = nullptr;
   switch (level) {
     case 1u:
@@ -450,6 +493,9 @@ static void AddCache(CPU_TOPOLOGY* topo, unsigned int level, PROCESSOR_CACHE_TYP
     cache->size_kb = size_kb;
   }
   cache->count += instances;
+  if (shared_by > cache->shared_by) {
+    cache->shared_by = shared_by;
+  }
 }
 
 // Preferred path: GetLogicalProcessorInformationEx, group-aware (Windows 7+).
@@ -461,16 +507,27 @@ static bool DetectTopologyEx(CPU_TOPOLOGY* topo) {
     return false;
   }
 
-  // First call sizes the buffer; it is expected to fail with insufficient buffer.
+  // Start with a buffer that is usually enough and grow it to what the call asks
+  // for. Deliberately not the usual "call with a null buffer and expect
+  // ERROR_INSUFFICIENT_BUFFER": that depends on the exact error code, see
+  // DetectTopologyLegacy(). operator new (via vector) is max-aligned, so the
+  // buffer is safe to reinterpret.
+  std::vector<char> buffer(kTopologyBufferSize);
   DWORD length = 0u;
-  if (pfn(kRelationAll, nullptr, &length) || GetLastError() != ERROR_INSUFFICIENT_BUFFER ||
-      length == 0u) {
-    return false;
+  bool queried = false;
+  for (int attempt = 0; attempt < kTopologyQueryAttempts && !queried; ++attempt) {
+    length  = static_cast<DWORD>(buffer.size());
+    queried = pfn(kRelationAll,
+                  reinterpret_cast<PSYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX>(&buffer[0]),
+                  &length) != FALSE;
+    if (!queried) {
+      if (length <= buffer.size()) {
+        return false; // Failed for some reason other than the buffer size.
+      }
+      buffer.resize(length);
+    }
   }
-  // operator new (via vector) is max-aligned, so the buffer is safe to reinterpret.
-  std::vector<char> buffer(length);
-  if (!pfn(kRelationAll, reinterpret_cast<PSYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX>(&buffer[0]),
-           &length)) {
+  if (!queried) {
     return false;
   }
 
@@ -510,15 +567,30 @@ static bool DetectTopologyLegacy(CPU_TOPOLOGY* topo) {
     return false;
   }
 
+  // Same buffer strategy as DetectTopologyEx(). Underneath, this is
+  // NtQuerySystemInformation, whose "buffer too small" status is not the one
+  // that maps to ERROR_INSUFFICIENT_BUFFER; whether kernel32 translates it, and
+  // whether a null buffer is accepted at all, is up to that Windows version.
+  // Going by the returned length instead works on all of them.
+  const size_t record_size = sizeof(SYSTEM_LOGICAL_PROCESSOR_INFORMATION);
+  std::vector<SYSTEM_LOGICAL_PROCESSOR_INFORMATION> records(kTopologyBufferSize / record_size);
   DWORD length = 0u;
-  if (pfn(nullptr, &length) || GetLastError() != ERROR_INSUFFICIENT_BUFFER || length == 0u) {
+  bool queried = false;
+  for (int attempt = 0; attempt < kTopologyQueryAttempts && !queried; ++attempt) {
+    length  = static_cast<DWORD>(records.size() * record_size);
+    queried = pfn(&records[0], &length) != FALSE;
+    if (!queried) {
+      if (length <= records.size() * record_size) {
+        return false; // Failed for some reason other than the buffer size.
+      }
+      records.resize((length + record_size - 1u) / record_size);
+    }
+  }
+  if (!queried) {
     return false;
   }
-  std::vector<SYSTEM_LOGICAL_PROCESSOR_INFORMATION> records(
-      length / sizeof(SYSTEM_LOGICAL_PROCESSOR_INFORMATION));
-  if (records.empty() || !pfn(&records[0], &length)) {
-    return false;
-  }
+  // `length` is now what was written, which is less than the buffer.
+  records.resize(length / record_size);
 
   for (size_t i = 0u; i < records.size(); ++i) {
     const SYSTEM_LOGICAL_PROCESSOR_INFORMATION& entry = records[i];
@@ -570,7 +642,9 @@ static void DetectCachesFromCpuid(const CPU_INFO& info, CPU_TOPOLOGY* topo) {
       } else if (type == 2u) {
         cache_type = CacheInstruction;
       }
-      AddCache(topo, level, cache_type, line_size * partitions * ways * sets, 0u);
+      // EAX[25:14]: logical processors sharing this cache, minus one.
+      const unsigned int shared_by = ((regs[CPUID_EAX] >> 14) & 0xFFFu) + 1u;
+      AddCache(topo, level, cache_type, line_size * partitions * ways * sets, 0u, shared_by);
       found_any = true;
     }
     if (found_any) {
@@ -589,20 +663,87 @@ static void DetectCachesFromCpuid(const CPU_INFO& info, CPU_TOPOLOGY* topo) {
   }
 }
 
+// The most logical processors one core of this CPU can have, going by CPUID,
+// or 0 if CPUID doesn't say. An upper bound: the older leaves give what the
+// package was designed for, which SMT being switched off doesn't change.
+static unsigned int GetMaxThreadsPerCore(const CPU_INFO& info) {
+  uint32_t regs[4];
+  // Leaf 0Bh (Intel Nehalem+, AMD Zen 2+): subleaf 0 is the SMT level.
+  if (ReadLeaf(info, 0xBu, 0u, regs) && ((regs[CPUID_ECX] >> 8) & 0xFFu) == 1u &&
+      (regs[CPUID_EBX] & 0xFFFFu) != 0u) {
+    return regs[CPUID_EBX] & 0xFFFFu;
+  }
+  // AMD with TOPOEXT (CPUID.80000001h:ECX[22]): threads per core, minus one.
+  if (ReadLeaf(info, 0x80000001u, 0u, regs) && BitCheck(regs[CPUID_ECX], 22u) &&
+      ReadLeaf(info, 0x8000001Eu, 0u, regs)) {
+    return ((regs[CPUID_EBX] >> 8) & 0xFFu) + 1u;
+  }
+  // The original scheme: logical processors per package over cores per package.
+  if (!ReadLeaf(info, 0x1u, 0u, regs)) {
+    return 0u;
+  }
+  if (!BitCheck(regs[CPUID_EDX], 28u)) {
+    return 1u; // No HTT flag: one logical processor per package.
+  }
+  const unsigned int logical_per_package = (regs[CPUID_EBX] >> 16) & 0xFFu;
+  unsigned int cores_per_package         = 0u;
+  if (ReadLeaf(info, 0x80000008u, 0u, regs) && info.vendor != VENDOR_INTEL) {
+    cores_per_package = (regs[CPUID_ECX] & 0xFFu) + 1u; // AMD: core count, minus one
+  } else if (ReadLeaf(info, kIntelCacheLeaf, 0u, regs) && (regs[CPUID_EAX] & 0x1Fu) != 0u) {
+    cores_per_package = ((regs[CPUID_EAX] >> 26) & 0x3Fu) + 1u; // Intel: likewise
+  }
+  if (logical_per_package == 0u || cores_per_package == 0u) {
+    return 0u;
+  }
+  const unsigned int threads = logical_per_package / cores_per_package;
+  return (threads > 0u) ? threads : 1u;
+}
+
+// How many instances of a cache the machine has, given how many logical
+// processors CPUID says share one (`shared_by`) and share an L1 (`l1_shared_by`).
+//
+// Counted in cores, not in logical processors: under a hypervisor the cache
+// leaves are often the host's (two threads to an L1) while the guest's cores
+// have one thread each, and dividing the guest's processors by the host's
+// figure halves every count. An L1 belongs to exactly one core, so its figure
+// is the cache leaves' own idea of a core, and the ratio to it is a number of
+// cores whichever CPU the leaves describe. Worked out per package, and clamped
+// to a package's cores: Intel gives the most the design allows, not the actual
+// number.
+static unsigned int CountCacheInstances(const CPU_TOPOLOGY& topo, unsigned int shared_by,
+                                        unsigned int l1_shared_by) {
+  if (l1_shared_by == 0u) {
+    l1_shared_by = 1u;
+  }
+  unsigned int cores_sharing = (shared_by + l1_shared_by - 1u) / l1_shared_by;
+  unsigned int per_package   = topo.physical_cores / topo.packages;
+  if (per_package == 0u) {
+    per_package = 1u;
+  }
+  if (cores_sharing > per_package) {
+    cores_sharing = per_package;
+  }
+  return topo.packages * ((per_package + cores_sharing - 1u) / cores_sharing);
+}
+
 static void DetectTopology(const CPU_INFO& info, CPU_TOPOLOGY* topo) {
   *topo = CPU_TOPOLOGY{};
 
   // Prefer the group-aware API, fall back to the single-group one, and finally
   // to just the logical core count on Windows too old for either. A failed
   // attempt can leave partial counts behind, so start clean each time.
+  int source = SOURCE_OS_EX;
   if (!DetectTopologyEx(topo)) {
-    *topo = CPU_TOPOLOGY{};
+    *topo  = CPU_TOPOLOGY{};
+    source = SOURCE_OS_LEGACY;
     if (!DetectTopologyLegacy(topo)) {
-      *topo               = CPU_TOPOLOGY{};
+      *topo                = CPU_TOPOLOGY{};
+      source               = SOURCE_OS_COUNT;
       topo->logical_cores  = static_cast<unsigned int>(GetLogicalProcessorCount());
       topo->physical_cores = topo->logical_cores;
     }
   }
+  topo->cores_source = source;
 
   // Backfill so the core/package counts are always sane, regardless of source.
   if (topo->logical_cores == 0u) {
@@ -614,12 +755,71 @@ static void DetectTopology(const CPU_INFO& info, CPU_TOPOLOGY* topo) {
   if (topo->packages == 0u) {
     topo->packages = 1u;
   }
+
+  // Windows XP before SP3 and Server 2003 don't tell cores from hyperthreads (a
+  // hotfix, KB932370, taught 2003 to): every logical processor of a package is
+  // reported as one "core". If the OS claims more threads per core than this
+  // CPU can have, it is that, so work the core count out from CPUID's ratio.
+  bool cores_corrected           = false;
+  const unsigned int max_threads = GetMaxThreadsPerCore(info);
+  if (max_threads != 0u && source == SOURCE_OS_COUNT) {
+    // Windows 2000 only has the processor count, hyperthreads included.
+    topo->physical_cores = (topo->logical_cores + max_threads - 1u) / max_threads;
+    if (max_threads > 1u) {
+      topo->cores_source = SOURCE_OS_AND_CPUID;
+    }
+  } else if (max_threads != 0u && topo->physical_cores * max_threads < topo->logical_cores) {
+    topo->physical_cores = (topo->logical_cores + max_threads - 1u) / max_threads;
+    topo->cores_source   = SOURCE_OS_AND_CPUID;
+    cores_corrected      = true;
+  }
   topo->has_hyperthreading = topo->logical_cores > topo->physical_cores;
 
-  // The OS reported no caches at all (too old, or a VM that hides them).
-  if (topo->l1d_cache.size_kb == 0u && topo->l2_cache.size_kb == 0u &&
-      topo->l3_cache.size_kb == 0u) {
-    DetectCachesFromCpuid(info, topo);
+  // Fill in every cache level the OS left out from CPUID. Level by level, not
+  // only when the OS reported nothing: older kernels only know the CPUID cache
+  // leaves that existed when they were written, and so report some levels of a
+  // newer CPU and not others.
+  CPU_CACHE* const caches[] = {&topo->l1d_cache, &topo->l1i_cache, &topo->l2_cache,
+                               &topo->l3_cache};
+  CPU_TOPOLOGY from_cpuid = {};
+  DetectCachesFromCpuid(info, &from_cpuid);
+  const CPU_CACHE* const cpuid_caches[] = {&from_cpuid.l1d_cache, &from_cpuid.l1i_cache,
+                                           &from_cpuid.l2_cache, &from_cpuid.l3_cache};
+  const unsigned int l1_shared_by = (from_cpuid.l1d_cache.shared_by != 0u)
+                                        ? from_cpuid.l1d_cache.shared_by
+                                        : from_cpuid.l1i_cache.shared_by;
+  bool any_from_os    = false;
+  bool any_from_cpuid = false;
+  for (size_t i = 0u; i < 4u; ++i) {
+    const bool from_os = caches[i]->size_kb != 0u;
+    if (from_os) {
+      any_from_os = true;
+    } else if (cpuid_caches[i]->size_kb != 0u) {
+      *caches[i]     = *cpuid_caches[i];
+      any_from_cpuid = true;
+    } else {
+      continue; // No such cache.
+    }
+    // The OS's count stands unless it comes from the lumped together "core"
+    // corrected above, which makes every cache look shared by the whole package.
+    if (from_os && !cores_corrected) {
+      continue;
+    }
+    const unsigned int shared_by = cpuid_caches[i]->shared_by;
+    if (shared_by != 0u) {
+      caches[i]->count = CountCacheInstances(*topo, shared_by, l1_shared_by);
+    } else if (from_os && i < 3u) {
+      // CPUID doesn't say (AMD before TOPOEXT): on those CPUs the L1 and L2
+      // caches are one per core. The L3 count stays unknown.
+      caches[i]->count = topo->physical_cores;
+    } else {
+      caches[i]->count = 0u;
+    }
+  }
+  if (any_from_os) {
+    topo->caches_source = any_from_cpuid ? SOURCE_OS_AND_CPUID : source;
+  } else {
+    topo->caches_source = any_from_cpuid ? SOURCE_CPUID : SOURCE_NONE;
   }
 }
 
@@ -797,6 +997,13 @@ const wchar_t* GetGroupName(FEATURE_GROUP group) {
     return L"Unknown";
   }
   return kGroupNames[group];
+}
+
+const wchar_t* GetSourceName(int source) {
+  if (source < 0 || source >= SOURCE_COUNT) {
+    return L"Unknown";
+  }
+  return kSourceNames[source];
 }
 
 const wchar_t* GetVendorName(const CPU_INFO& info) {

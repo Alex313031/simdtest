@@ -56,7 +56,7 @@
 // Adhere to semver -> semver.org
 #define MAJOR_VERSION 0
 #define MINOR_VERSION 1
-#define BUILD_VERSION 1
+#define BUILD_VERSION 2
 
 // Macro to convert to string
 #if !defined(_STRINGIZER_)
@@ -98,7 +98,7 @@
 #define LEGAL_COPYRIGHT L"\251 2026 Alex313031" // \251 is the © symbol
 
 #define ABOUT_TITLE     WIDEN(STRINGIZE(About APP_NAME_TOKENS)) // L"About SIMDTest"
-#define ABOUT_CONTENT   L"x86 CPU SIMD capabilities tester"
+#define ABOUT_CONTENT   L"x86 CPU SIMD Tester Utility"
 #define ABOUT_VERSION   WIDEN(STRINGIZE(Version MAJOR_VERSION.MINOR_VERSION.BUILD_VERSION)) // L"Version 0.1.1"
 #define ABOUT_COPYRIGHT LEGAL_COPYRIGHT
 
