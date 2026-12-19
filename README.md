@@ -1,6 +1,8 @@
-# SIMDTest
+# SIMDTest <img src="assets/48.png" width="38"/>
 
 A small win32 GUI app for viewing and testing your CPU's SIMD capabilities.
+
+![Screenshot on Windows XP](./assets/screenshot.png)
 
 ## About
 
@@ -28,7 +30,7 @@ The instruction tests in `src/asm/` are in MASM syntax, so a MASM-compatible ass
 ([UASM](https://github.com/Terraspace/UASM), Asmc or JWasm) has to be on your `PATH`.
 
  - GN/Ninja (under gn-legacy): `ninja -C out/<dir> simdtest`. Set `simdtest_asm` in `args.gn` to use an assembler other than `uasm`.
- - MinGW: `make` (32 bit), or `make ARCH=x86_64` (64 bit). Add `BUILDTYPE=Release` for a release build, and `ASM=<assembler>` to use one other than `uasm`.
+ - MinGW: `make` (32 bit), or `make ARCH=x86_64` (64 bit). The `.exe` lands in `out/<x86\|x64>/<Debug\|Release>/`, with its objects in `obj/` beside it. Builds are release builds; add `BUILDTYPE=Debug` for a debug one, and `ASM=<assembler>` to use an assembler other than `uasm`.
 
 ### License
 This repo is licensed under the [BSD-3 Clause License](./LICENSE.md).

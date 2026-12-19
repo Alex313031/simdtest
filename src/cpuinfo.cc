@@ -115,7 +115,7 @@ static const FeatureDesc kFeatureTable[] = {
     {FEATURE_SSSE3,           L"SSSE3",            GROUP_SSE,    OS_STATE_SSE,    0x00000001u, 0u, CPUID_ECX,  9u},
     {FEATURE_SSE41,           L"SSE4.1",           GROUP_SSE,    OS_STATE_SSE,    0x00000001u, 0u, CPUID_ECX, 19u},
     {FEATURE_SSE42,           L"SSE4.2",           GROUP_SSE,    OS_STATE_SSE,    0x00000001u, 0u, CPUID_ECX, 20u},
-    {FEATURE_SSE4A,           L"SSE4a (AMD)",      GROUP_SSE,    OS_STATE_SSE,    0x80000001u, 0u, CPUID_ECX,  6u},
+    {FEATURE_SSE4A,           L"SSE4A (AMD)",      GROUP_SSE,    OS_STATE_SSE,    0x80000001u, 0u, CPUID_ECX,  6u},
     {FEATURE_POPCNT,          L"POPCNT",           GROUP_SSE,    OS_STATE_NONE,   0x00000001u, 0u, CPUID_ECX, 23u},
     {FEATURE_LZCNT,           L"LZCNT (ABM)",      GROUP_SSE,    OS_STATE_NONE,   0x80000001u, 0u, CPUID_ECX,  5u},
     {FEATURE_AES,             L"AES-NI",           GROUP_SSE,    OS_STATE_SSE,    0x00000001u, 0u, CPUID_ECX, 25u},
@@ -153,17 +153,17 @@ static const FeatureDesc kFeatureTable[] = {
 // clang-format on
 
 static_assert(sizeof(kFeatureTable) / sizeof(kFeatureTable[0]) == FEATURE_COUNT,
-              "kFeatureTable is out of sync with CPU_FEATURE");
+              "kFeatureTable is out of sync with CPU_FEATURE!");
 
 static const wchar_t* const kSourceNames[] = {
-    L"none",                               // SOURCE_NONE
-    L"OS (processor information Ex)",      // SOURCE_OS_EX
-    L"OS (processor information)",         // SOURCE_OS_LEGACY
-    L"OS (processor count only)",          // SOURCE_OS_COUNT
-    L"CPUID",                              // SOURCE_CPUID
-    L"OS + CPUID",                         // SOURCE_OS_AND_CPUID
-    L"OS (power information)",             // SOURCE_POWER_API
-    L"registry",                           // SOURCE_REGISTRY
+    L"None",                                  // SOURCE_NONE
+    L"OS (GetLogicalProcessorInformationEx)", // SOURCE_OS_EX
+    L"OS (GetLogicalProcessorInformation)",   // SOURCE_OS_LEGACY
+    L"OS (GetNativeSystemInfo)",              // SOURCE_OS_COUNT
+    L"CPUID",                                 // SOURCE_CPUID
+    L"OS + CPUID",                            // SOURCE_OS_AND_CPUID
+    L"OS (CallNtPowerInformation)",           // SOURCE_POWER_API
+    L"Registry",                              // SOURCE_REGISTRY
 };
 static_assert(sizeof(kSourceNames) / sizeof(kSourceNames[0]) == SOURCE_COUNT,
               "kSourceNames must have one name per INFO_SOURCE");
@@ -747,11 +747,16 @@ static void DetectTopology(const CPU_INFO& info, CPU_TOPOLOGY* topo) {
     source = SOURCE_OS_LEGACY;
     if (!DetectTopologyLegacy(topo)) {
       *topo                = CPU_TOPOLOGY{};
+      // Windows XP SP2 and lower do not have GetLogicalProcessorInformation
+      // so fill core count using GetNativeSystemInfo.
+      const unsigned int core_count_fallback =
+          static_cast<unsigned int>(GetLogicalProcessorCount());
       source               = SOURCE_OS_COUNT;
-      topo->logical_cores  = static_cast<unsigned int>(GetLogicalProcessorCount());
-      topo->physical_cores = topo->logical_cores;
+      topo->logical_cores  = core_count_fallback;
+      topo->physical_cores = core_count_fallback;
     }
   }
+  // Set source so we know where the topology info came from.
   topo->cores_source = source;
 
   // Backfill so the core/package counts are always sane, regardless of source.

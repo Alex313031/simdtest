@@ -60,7 +60,7 @@ bool RegisterWndClass(HINSTANCE hInstance, LPCWSTR className) {
   wndclass.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_3DFACE + 1);
   wndclass.lpszMenuName  = MAKEINTRESOURCEW(IDR_MAIN);
   wndclass.lpszClassName = className;
-  wndclass.hIconSm       = kSmallIcon; // nullptr is fine: Windows scales hIcon
+  wndclass.hIconSm       = kSmallIcon; // nullptr is fine: Windows picks one from hIcon
 
   // RegisterClassEx returns an ATOM (typedef unsigned short - really a short
   // pointer left over from Win16 days), 0 on failure. The double cast spells
@@ -137,7 +137,8 @@ int APIENTRY wWinMain(HINSTANCE hInstance,
   is_on_wine = IsRunningOnWine(&winever);
 
   kMainIcon = LoadIconW(hInstance, MAKEINTRESOURCEW(IDI_MAIN));
-  // There is only the one 32x32 icon; let LoadImage scale it for the titlebar.
+  // LoadImage picks the image in the icon nearest the size asked for: the 16x16
+  // one for the titlebar at normal DPI.
   kSmallIcon = static_cast<HICON>(
       LoadImageW(hInstance, MAKEINTRESOURCEW(IDI_MAIN), IMAGE_ICON, GetSystemMetrics(SM_CXSMICON),
                  GetSystemMetrics(SM_CYSMICON), LR_DEFAULTCOLOR));
@@ -362,6 +363,9 @@ INT_PTR CALLBACK AboutDlgProc(HWND hDlg, UINT message, WPARAM wParam, LPARAM lPa
       // Set icon in titlebar of about dialog
       SendMessageW(hDlg, WM_SETICON, ICON_SMALL, reinterpret_cast<LPARAM>(kSmallIcon));
       SendMessageW(hDlg, WM_SETICON, ICON_BIG, reinterpret_cast<LPARAM>(kMainIcon));
+      // The same system sound the Help box gets for free from MessageBox's
+      // MB_ICONINFORMATION; a dialog of our own has to ask for it.
+      MessageBeep(MB_ICONINFORMATION);
       return TRUE;
     case WM_CLOSE:
       EndDialog(hDlg, TRUE);

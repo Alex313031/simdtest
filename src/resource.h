@@ -12,7 +12,7 @@
 // clang-format off
 
 /* Icons (100-119) */
-#define IDI_MAIN                101 /* 32x32 icon, also scaled for the 16x16 one */
+#define IDI_MAIN                101 /* App icon: 16x16, 32x32 and 48x48 images */
 
 /* Main application resource - also used to attach menu */
 #define IDR_MAIN                120

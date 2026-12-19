@@ -1,0 +1,115 @@
+# Copyright (c) 2026 Alex313031
+
+# GN/Ninja build under gn-legacy
+
+declare_args() {
+  # The assembler for asm/, which is in MASM syntax: UASM, Asmc or JWasm.
+  # A name on PATH, or a path.
+  simdtest_asm = "uasm"
+}
+
+# The instruction set test routines, one object per file. They are not a
+# library: the executable links the objects themselves.
+action_foreach("simdtest_asm") {
+  script = "../tools/run_asm.py"
+
+  sources = [
+    "asm/aes.asm",
+    "asm/avx.asm",
+    "asm/avx2.asm",
+    "asm/avx512.asm",
+    "asm/fma3.asm",
+    "asm/fma4.asm",
+    "asm/mmx.asm",
+    "asm/popcnt.asm",
+    "asm/sse.asm",
+    "asm/sse2.asm",
+    "asm/sse3.asm",
+    "asm/sse41.asm",
+    "asm/sse42.asm",
+    "asm/sse4a.asm",
+    "asm/ssse3.asm",
+    "asm/vaes_vavx.asm",
+    "asm/x87.asm",
+  ]
+
+  # What every one of them includes.
+  inputs = [ "asm/simd.inc" ]
+  outputs = [ "$target_out_dir/asm/{{source_name_part}}.o" ]
+  args = [
+    "--asm",
+    simdtest_asm,
+    "--cpu",
+    current_cpu,
+    "--output",
+    rebase_path(target_out_dir, root_build_dir) + "/asm/{{source_name_part}}.o",
+    "{{source}}",
+  ]
+}
+
+# The main executable
+executable("simdtest_win32") {
+  configs += [
+    ":simdtest_config",
+  ]
+
+  deps = [ ":simdtest_asm" ]
+
+  sources = [
+    "asm/forwarders.h",
+    "constants.h",
+    "cpuinfo.cc",
+    "cpuinfo.h",
+    "framework.h",
+    "globals.h",
+    "resource.h",
+    "simdtest.cc",
+    "simdtest.h",
+    "simdtest.rc",
+    "simdtest_main.cc",
+    "simdtest_main.h",
+    "utils.cc",
+    "utils.h",
+    "version.h",
+  ]
+
+  # The assembled test routines.
+  sources += get_target_outputs(":simdtest_asm")
+
+  # Binary resources simdtest.rc pulls in. windres' -MMD only reports #included
+  # headers, so without these an icon or manifest edit wouldn't rebuild the .res.
+  inputs = [
+    "res/simdtest.ico",
+    "res/simdtest.manifest",
+  ]
+
+  output_name = "simdtest"
+  if (target_cpu == "x86") {
+    output_name += "_x86"
+  } else if (target_cpu == "x64") {
+    output_name += "_x64"
+  }
+  if (is_debug || dcheck_enabled) {
+    output_name += "_debug"
+  }
+}
+
+# simdtest private config
+config("simdtest_config") {
+  include_dirs = [
+    ".",
+    "asm",
+  ]
+  cflags = [
+    "-Wunused-function",
+  ]
+  libs = [
+    "kernel32",
+    "user32",
+    "shell32",
+    "comctl32",
+    "gdi32",
+    "comdlg32", # Save As dialog
+    "advapi32",  # registry (clock speed fallback)
+  ]
+}
