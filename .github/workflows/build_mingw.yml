@@ -1,0 +1,108 @@
+# Builds SIMDTest with the GNUmakefile, for x86 and x64 in a job each, and
+# uploads each .exe as an artifact of the run:
+#
+#   simdtest_x86_<revision>.zip   holding simdtest_x86.exe
+#   simdtest_x64_<revision>.zip   holding simdtest_x64.exe
+#
+# A cross build on Linux, with the MinGW toolchains from
+# https://github.com/Alex313031/mingw-build, not the distribution's:
+#
+#   x86   the i686 toolchain. The result needs Windows 2000.
+#   x64   the x64 toolchain. The result needs Windows XP x64 Edition or
+#         Windows Server 2003 x64.
+#
+# The instruction tests in src/asm/ are in MASM syntax, which the toolchains
+# have no assembler for, so UASM is built from source first.
+#
+# Manual only.
+
+name: Build SIMDTest
+
+on:
+  workflow_dispatch:
+
+# Cancel a superseded run of the same branch.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  # Update MinGW version here
+  MINGW_BASE_URL: https://github.com/Alex313031/mingw-build/releases/download/20261212
+  # Update UASM version here: a tag of https://github.com/Terraspace/UASM
+  UASM_VERSION: v2.62
+
+jobs:
+  build:
+    name: MinGW ${{ matrix.cpu }} Build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      # One target failing does not stop the other, so that a run shows
+      # whether a problem is in both.
+      fail-fast: false
+      matrix:
+        include:
+          # cpu        what the GNUmakefile names the output after:
+          #            out/<cpu>/Release/simdtest_<cpu>.exe
+          # arch       what the GNUmakefile is given: make ARCH=<arch>
+          # toolchain  mingw_gcc_linux_<toolchain>.zip, which unpacks to a
+          #            directory of that name
+          - cpu: x86
+            arch: i686
+            toolchain: i686
+          - cpu: x64
+            arch: x86_64
+            toolchain: x64
+
+    steps:
+      - name: Checkout SIMDTest
+        uses: actions/checkout@v4
+
+      - name: Record Git Revision
+        id: rev
+        run: echo "short=$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
+
+      # make, git, gcc, wget and unzip are already on the runner image, and
+      # the toolchains only need libzstd from the host, so nothing is
+      # installed.
+      - name: Download MinGW (${{ matrix.toolchain }})
+        run: |
+          wget --no-verbose "${MINGW_BASE_URL}/mingw_gcc_linux_${{ matrix.toolchain }}.zip"
+          unzip -q -o "mingw_gcc_linux_${{ matrix.toolchain }}.zip" -d "$HOME"
+          rm -f "mingw_gcc_linux_${{ matrix.toolchain }}.zip"
+          # Fail here, not in the middle of the build, if the compiler cannot
+          # run on this runner or the archive is laid out differently.
+          "$HOME/${{ matrix.toolchain }}/bin/${{ matrix.arch }}-w64-mingw32-g++" --version
+          echo "$HOME/${{ matrix.toolchain }}/bin" >> "$GITHUB_PATH"
+
+      # With the runner's own gcc: it runs on the runner. Outside the
+      # checkout, so that nothing of it can end up in the build.
+      - name: Build UASM ${{ env.UASM_VERSION }}
+        run: |
+          git clone --quiet --depth 1 --branch "$UASM_VERSION" \
+            https://github.com/Terraspace/UASM.git "$HOME/uasm"
+          make -C "$HOME/uasm" -f Makefile-Linux-GCC-64.mak -j"$(nproc)" > "$HOME/uasm-build.log" 2>&1 \
+            || { tail -n 50 "$HOME/uasm-build.log"; exit 1; }
+          # Fail here if it cannot run. Through a file: cut short by a pipe,
+          # its long help would end the step as a failure.
+          "$HOME/uasm/GccUnixR/uasm" -h > "$HOME/uasm-help.txt"
+          head -n 1 "$HOME/uasm-help.txt"
+          echo "$HOME/uasm/GccUnixR" >> "$GITHUB_PATH"
+
+      - name: Build ${{ matrix.cpu }}
+        run: |
+          make ARCH=${{ matrix.arch }} -j"$(nproc)"
+          [ -f "out/${{ matrix.cpu }}/Release/simdtest_${{ matrix.cpu }}.exe" ]
+
+      # The artifact is a zip named after it, with the .exe at its top.
+      - name: Upload Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: simdtest_${{ matrix.cpu }}_${{ steps.rev.outputs.short }}
+          path: out/${{ matrix.cpu }}/Release/simdtest_${{ matrix.cpu }}.exe
+          compression-level: 9
+          if-no-files-found: error
